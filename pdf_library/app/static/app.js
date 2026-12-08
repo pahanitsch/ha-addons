@@ -29,6 +29,9 @@
 
   const LONG_PRESS_MS = 500;
   const LONG_PRESS_SLOP = 10;
+  // How long to wait for the server once the last byte is sent. It may
+  // spend up to 30 s rendering a cover, so this leaves room on a slow Pi.
+  const UPLOAD_ANSWER_MS = 90000;
 
   const state = {
     collections: [],
@@ -522,21 +525,37 @@
           progress(t("uploading", file.name), event.loaded / event.total);
         }
       };
+      // The bar reaching its end only means the bytes left the phone. What
+      // happens next is the server's (and the proxies' in between), so say
+      // so, and do not wait forever for an answer that is not coming.
+      let stall = null;
+      request.upload.onload = () => {
+        progress(t("processing", file.name), 1);
+        stall = setTimeout(() => request.abort(), UPLOAD_ANSWER_MS);
+      };
+      const done = (result) => {
+        clearTimeout(stall);
+        resolve(result);
+      };
       request.onload = () => {
-        let payload = {};
+        let payload = null;
         try {
           payload = JSON.parse(request.responseText);
         } catch (error) {
-          resolve({ ok: false, code: "network" });
-          return;
+          // Not our JSON: a proxy in front of the add-on answered instead.
         }
-        resolve(
-          request.status >= 200 && request.status < 300
-            ? { ok: true, payload }
-            : { ok: false, code: payload.error, status: request.status }
-        );
+        if (request.status >= 200 && request.status < 300 && payload) {
+          done({ ok: true, payload });
+        } else {
+          done({
+            ok: false,
+            code: (payload && payload.error) || "network",
+            status: request.status,
+          });
+        }
       };
-      request.onerror = () => resolve({ ok: false, code: "network" });
+      request.onerror = () => done({ ok: false, code: "network" });
+      request.onabort = () => done({ ok: false, code: "no_answer" });
       request.send(form);
     });
   }
@@ -559,7 +578,10 @@
           continue;
         }
       }
-      if (!result.ok) notice(`${file.name}: ${tError(result.code)}`);
+      if (!result.ok) {
+        const status = result.status ? ` (HTTP ${result.status})` : "";
+        notice(`${file.name}: ${tError(result.code)}${status}`);
+      }
     }
     progress(null);
     await refresh();

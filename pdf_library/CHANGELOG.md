@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.2
+
+- An upload no longer waits forever for an answer. Once the file is sent,
+  the bar says it is waiting for the add-on, and after 90 seconds without
+  a reply it gives up with a message instead of sitting full. An error page
+  from something in front of the add-on is reported with its HTTP status.
+- With `log_level: debug` the log shows every request and its status, and
+  when an upload starts. A failed upload with no such line never reached
+  the add-on.
+
 ## 0.8.1
 
 - Fixed the add-on failing to start at all, with `unable to exec bashio`

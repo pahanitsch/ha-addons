@@ -270,6 +270,12 @@ async def api_upload(request: web.Request) -> web.Response:
     if not library.exists(cid):
         raise LibraryError("collection_not_found", cid, 404)
     overwrite = request.query.get("overwrite") == "1"
+    # Logged before a byte of the body is read: if this line is missing, the
+    # request never got past whatever sits in front of the add-on.
+    _LOGGER.debug(
+        "Upload into %s started: %s bytes declared",
+        cid, request.content_length if request.content_length is not None else "no length",
+    )
 
     reader = await request.multipart()
     stem = None
@@ -482,7 +488,13 @@ def main() -> None:
         app = root
         _LOGGER.info("Ingress simulation active: http://%s:%s%s/", BIND, PORT, prefix)
 
-    web.run_app(app, host=BIND, port=PORT, print=None, access_log=None)
+    # One line per request at debug, so a problem report shows what arrived
+    # and what it was answered with. Silent otherwise.
+    access_log = logging.getLogger("aiohttp.access")
+    web.run_app(
+        app, host=BIND, port=PORT, print=None,
+        access_log=access_log if _LOGGER.isEnabledFor(logging.DEBUG) else None,
+    )
 
 
 if __name__ == "__main__":
